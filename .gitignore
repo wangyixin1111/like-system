@@ -1,0 +1,14 @@
+# 编译产物
+/like-system
+/like-system.exe
+/bin/
+/stress/stress
+/stress/stress.exe
+
+# 测试与覆盖率
+*.test
+*.out
+coverage.*
+
+# 本地环境
+.env
