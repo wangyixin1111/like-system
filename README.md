@@ -134,6 +134,29 @@ SELECT obj_id, SUM(action) AS mysql_total FROM like_log GROUP BY obj_id;
 - **积压不误改**：压测期间观察 `stream_pending_total`，确认消费追平后 `like:count` 从未被对账回滚。
 - **崩溃重放**：`docker compose stop app` 后再 `start`，验证 `XAutoClaim` 认领 pending、事件幂等落库（不重复计数）。
 
+## 压测结果（本机实测）
+
+环境：Windows 11 + Docker Desktop(WSL2)、Redis 7 容器、MySQL 8.0 宿主机、Go 1.27；压测工具见 `stress/httpbench`。
+
+| 指标 | 结果 |
+|---|---|
+| Redis 单机裸吞吐（容器内 `redis-benchmark`） | SET ~12.7w req/s、GET ~11.8w req/s |
+| 端到端 `POST /like`（100 并发 × 10s，跨 1000 对象） | ~8.3k QPS，P99 ~30ms |
+| 端到端 `GET /count`（100 并发 × 10s） | ~10.9k QPS，P99 ~23ms |
+| 混合流量 like:count=9:1（100 并发） | ~8.2k QPS，P99 ~30ms |
+| 并发不变式（20w ops 压测） | `count == SCARD`，无超计数/负计数 |
+| 异步落库最终一致（消费追平后抽样） | Redis 计数 == MySQL 聚合，100% 一致 |
+
+> 端到端延迟主要来自 Docker Desktop(Windows) 的 Redis NAT 转发（约 8~10ms/次往返）；Go + Lua 热路径本身非瓶颈，Linux 原生 Redis 下为亚毫秒级。
+
+复现：
+
+```bash
+go run ./stress/httpbench -c 100 -d 10s -op like     # 写路径 QPS/P99
+go run ./stress/httpbench -c 100 -d 10s -op count    # 读路径 QPS/P99
+docker exec like-redis redis-benchmark -t set,get -n 200000 -q   # Redis 裸吞吐
+```
+
 ## 已知边界（单实例）
 
 本实现是**加固后的单实例**：在线热路径依赖单个 Redis，事件 ID 靠进程内自增（多实例需雪花/UUID），限流为进程内语义（多实例需上移网关）。生产化演进见 [`DESIGN.md` §6](./DESIGN.md)。

@@ -67,9 +67,9 @@ func (s *MySQLStore) ApplyEvent(ctx context.Context, e model.Event) error {
 			return nil
 		}
 		return tx.Exec(
-			"INSERT INTO like_count (obj_id, like_count, updated_at) VALUES (?, ?, NOW()) AS new "+
-				"ON DUPLICATE KEY UPDATE like_count = like_count + new.like_count, updated_at = NOW()",
-			e.ObjID, int64(e.Action),
+			"INSERT INTO like_count (obj_id, like_count, updated_at) VALUES (?, ?, NOW()) "+
+				"ON DUPLICATE KEY UPDATE like_count = like_count + ?, updated_at = NOW()",
+			e.ObjID, int64(e.Action), int64(e.Action),
 		).Error
 	})
 }

@@ -191,3 +191,27 @@ demo 保持最小依赖，以下按需替换：
 
 上量时按 §6 的演进路径替换：Redis Streams → Kafka、单机 Redis → Redis Cluster（按 objId 分片）、Set → Bitmap、逐条落库 → 微批聚合、入口加网关限流/熔断、多实例（雪花 ID + 消费者竞争）。
 
+### 8.5 压测结果（本机实测）
+
+环境：Windows 11 + Docker Desktop(WSL2)、Redis 7 容器、MySQL 8.0 宿主机、Go 1.27；压测工具 `stress/httpbench`。
+
+| 指标 | 结果 |
+|---|---|
+| Redis 单机裸吞吐（容器内 `redis-benchmark`） | SET ~12.7w req/s、GET ~11.8w req/s（p50 ~0.2ms） |
+| 端到端 `POST /like`（100 并发 × 10s，跨 1000 对象） | ~8.3k QPS，P99 ~30ms |
+| 端到端 `GET /count`（100 并发 × 10s） | ~10.9k QPS，P99 ~23ms |
+| 混合流量 like:count=9:1（100 并发） | ~8.2k QPS，P99 ~30ms |
+| 并发不变式（20w ops 直连压测） | `count == SCARD`，无超计数/负计数 |
+| 异步落库最终一致（消费追平后抽样） | Redis 计数 == MySQL 聚合，100% 一致 |
+
+> 端到端延迟主要来自 Docker Desktop(Windows) 的 Redis 端口经 WSL2 NAT 转发（单次往返约 8~10ms）；Go + Lua 热路径本身非瓶颈，生产环境用 Linux 原生 Redis 时为亚毫秒级。
+
+复现：
+
+```bash
+docker compose up -d redis mysql && go run .
+go run ./stress/httpbench -c 100 -d 10s -op like    # 写路径
+go run ./stress/httpbench -c 100 -d 10s -op count   # 读路径
+docker exec like-redis redis-benchmark -t set,get -n 200000 -q   # Redis 裸吞吐
+```
+
